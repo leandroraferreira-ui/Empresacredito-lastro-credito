@@ -1,0 +1,25 @@
+# Trecho de configuração do Supabase CLI (complete com `supabase init` se necessário)
+project_id = "lastro"
+
+[auth]
+site_url = "http://localhost:8080"
+additional_redirect_urls = ["http://localhost:8080/painel", "http://localhost:8080/nova-senha"]
+minimum_password_length = 10
+password_requirements = "lower_upper_letters_digits"
+
+[auth.email]
+enable_confirmations = true
+secure_password_change = true
+
+[auth.rate_limit]
+email_sent = 4
+sign_in_sign_ups = 30
+
+[functions.consultar]
+verify_jwt = true
+
+[functions.criar-pedido]
+verify_jwt = true
+
+[functions.webhook-pagamento]
+verify_jwt = false
