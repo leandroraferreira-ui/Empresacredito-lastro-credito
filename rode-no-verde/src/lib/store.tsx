@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   CONFIG_PADRAO, custoKm, dataDoDiaSemana, faixaDaHora, hojeIso, uid,
-  type Abastecimento, type Config, type Corrida, type Manutencao, type Turno, type App, type Faixa,
+  type Abastecimento, type Config, type Corrida, type Despesa, type Manutencao, type Oferta, type Turno, type App, type Faixa,
 } from "./calc";
 
 const PREFIXO = "rnv:";
@@ -44,6 +44,8 @@ function useStoreValue() {
   const [abastecimentos, setAbastecimentos] = usePersistido<Abastecimento[]>("abastecimentos", []);
   const [manutencao, setManutencao] = usePersistido<Manutencao>("manutencao", { kmAtual: 0, oleo: 0, revisao: 0, pneu: 0 });
   const [turnos, setTurnos] = usePersistido<Turno[]>("turnos", []);
+  const [despesas, setDespesas] = usePersistido<Despesa[]>("despesas", []);
+  const [ofertas, setOfertas] = usePersistido<Oferta[]>("ofertas", []);
   const [checklist, setChecklist] = usePersistido<{ data: string; feitos: string[] }>("checklist", { data: hojeIso(), feitos: [] });
 
   const custo = useMemo(() => custoKm(config), [config]);
@@ -56,6 +58,19 @@ function useStoreValue() {
     },
     [setCorridas],
   );
+  const addDespesa = useCallback(
+    (d: Omit<Despesa, "id" | "criadoEm" | "data">) =>
+      setDespesas((xs) => [{ ...d, id: uid(), criadoEm: Date.now(), data: hojeIso() }, ...xs]),
+    [setDespesas],
+  );
+  const delDespesa = useCallback((id: string) => setDespesas((xs) => xs.filter((x) => x.id !== id)), [setDespesas]);
+
+  /** Guarda a oferta no histórico (máx. 50). */
+  const addOferta = useCallback(
+    (o: Omit<Oferta, "id" | "criadoEm">) => setOfertas((xs) => [{ ...o, id: uid(), criadoEm: Date.now() }, ...xs].slice(0, 50)),
+    [setOfertas],
+  );
+
   const updCorrida = useCallback(
     (id: string, patch: Partial<Corrida>) => setCorridas((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x))),
     [setCorridas],
@@ -136,20 +151,28 @@ function useStoreValue() {
       }
     }
     setCorridas(exemplo);
+    setDespesas([
+      { id: uid(), data: hojeIso(), categoria: "Alimentação", valor: 22, criadoEm: Date.now() - 7200000 },
+      { id: uid(), data: hojeIso(), categoria: "Lavagem", valor: 30, criadoEm: Date.now() - 3600000 },
+    ]);
     setManutencao({ kmAtual: 48250, oleo: 38900, revisao: 40000, pneu: 12000 });
-  }, [setCorridas, setManutencao]);
+  }, [setCorridas, setDespesas, setManutencao]);
 
   const zerarTudo = useCallback(() => {
     setCorridas([]);
+    setDespesas([]);
+    setOfertas([]);
     setAbastecimentos([]);
     setTurnos([]);
     setManutencao({ kmAtual: 0, oleo: 0, revisao: 0, pneu: 0 });
     setConfig(CONFIG_PADRAO);
-  }, [setCorridas, setAbastecimentos, setTurnos, setManutencao, setConfig]);
+  }, [setCorridas, setDespesas, setOfertas, setAbastecimentos, setTurnos, setManutencao, setConfig]);
 
   return {
     config, setConfig, custo,
     corridas, addCorrida, updCorrida, delCorrida,
+    despesas, addDespesa, delDespesa,
+    ofertas, addOferta,
     abastecimentos, addAbastecimento, delAbastecimento,
     manutencao, setManutencao,
     turnos, turnoAtivo, alternarTurno,

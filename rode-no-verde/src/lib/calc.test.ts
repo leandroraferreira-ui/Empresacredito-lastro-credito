@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analisarOferta, CONFIG_PADRAO as C, custoKm, diasAte, lembrete, metaDia, num, precoParticular, statusManutencao } from "./calc";
+import { analisarOferta, metaMensal, CONFIG_PADRAO as C, custoKm, diasAte, lembrete, metaDia, num, precoParticular, statusManutencao } from "./calc";
 
 describe("custo real", () => {
   it("bate com o perfil calibrado: 0,46 + 0,61 + 0,13 = 1,20", () => {
@@ -52,6 +52,21 @@ describe("manutenção e lembretes", () => {
     expect(lembrete(0).texto).toBe("🚨 VENCE HOJE");
     expect(lembrete(3).texto).toBe("⚠️ Vence em 3 dias");
     expect(lembrete(4).texto).toBe("✅ Em dia");
+  });
+});
+
+describe("meta mensal", () => {
+  it("sem dados usa a margem do verde: (2,30 − 1,20) ÷ 2,30", () => {
+    const m = metaMensal(C, { lucro: 0, bruto: 0, diasTrabalhados: 0 });
+    expect(m.falta).toBe(6000);
+    expect(Math.round(m.faturarFalta)).toBe(Math.round(6000 / (1.1 / 2.3)));
+    expect(m.diasRestantes).toBe(26);
+  });
+  it("com dados usa a margem real do mês", () => {
+    const m = metaMensal(C, { lucro: 3000, bruto: 6000, diasTrabalhados: 13 });
+    expect(m.falta).toBe(3000);
+    expect(m.faturarFalta).toBe(6000);
+    expect(m.faturarPorDia).toBeCloseTo(6000 / 13);
   });
 });
 

@@ -54,6 +54,33 @@ export interface Manutencao {
   pneu: number;
 }
 
+export const CATEGORIAS_DESPESA = ["Alimentação", "Lavagem", "Pedágio", "Estacionar", "Multa", "Outros"] as const;
+export type CategoriaDespesa = (typeof CATEGORIAS_DESPESA)[number];
+
+/** Gasto avulso do dia (combustível, parcela e seguro já estão no custo/km). */
+export interface Despesa {
+  id: string;
+  data: string;
+  categoria: CategoriaDespesa;
+  valor: number;
+  criadoEm: number;
+}
+
+/** Oferta analisada no Copiloto, aceita ou recusada. */
+export interface Oferta {
+  id: string;
+  criadoEm: number;
+  app: App;
+  valor: number;
+  kmBusca: number;
+  kmCorrida: number;
+  kmVolta: number;
+  tempoMin: number;
+  paradas: number;
+  veredito: Veredito;
+  aceita: boolean;
+}
+
 export interface Turno {
   inicio: number;
   fim: number | null;
@@ -173,6 +200,11 @@ export const lucroCorrida = (x: Corrida, ck: number) => x.valor - kmTotalCorrida
 export interface Resumo {
   qtd: number;
   bruto: number;
+  /** Custo dos km rodados (combustível + fixo + manutenção). */
+  custoRodagem: number;
+  /** Gastos avulsos lançados (alimentação, lavagem…). */
+  despesas: number;
+  /** Lucro líquido = bruto − custoRodagem − despesas. */
   lucro: number;
   km: number;
   kmMorto: number;
@@ -183,7 +215,7 @@ export interface Resumo {
   score: number;
 }
 
-export function resumir(cs: Corrida[], c: Config, minutosTurno = 0): Resumo {
+export function resumir(cs: Corrida[], c: Config, minutosTurno = 0, despesas = 0): Resumo {
   const ck = custoKm(c).total;
   let bruto = 0, km = 0, kmMorto = 0, minutos = 0;
   for (const x of cs) {
@@ -192,13 +224,14 @@ export function resumir(cs: Corrida[], c: Config, minutosTurno = 0): Resumo {
     kmMorto += x.kmBusca + x.kmVolta;
     minutos += x.tempoMin;
   }
-  const lucro = bruto - km * ck;
+  const custoRodagem = km * ck;
+  const lucro = bruto - custoRodagem - despesas;
   // R$/hora real: usa o tempo do turno (inclui espera) quando ele é maior que a soma das corridas.
   const horas = Math.max(minutos, minutosTurno) / 60;
   const rKm = km > 0 ? bruto / km : 0;
   const rHora = horas > 0 ? lucro / horas : 0;
   const pctMorto = km > 0 ? (kmMorto / km) * 100 : 0;
-  return { qtd: cs.length, bruto, lucro, km, kmMorto, pctMorto, minutos, rKm, rHora, score: score(rKm, rHora, pctMorto, cs.length, c) };
+  return { qtd: cs.length, bruto, custoRodagem, despesas, lucro, km, kmMorto, pctMorto, minutos, rKm, rHora, score: score(rKm, rHora, pctMorto, cs.length, c) };
 }
 
 /** Score 0–100: 45 pts R$/km, 35 pts R$/hora, 20 pts km morto baixo. */
@@ -246,6 +279,27 @@ export function lembrete(dias: number) {
   if (dias === 0) return { nivel: "vencido" as const, texto: "🚨 VENCE HOJE" };
   if (dias <= 3) return { nivel: "alerta" as const, texto: `⚠️ Vence em ${dias} dia${dias > 1 ? "s" : ""}` };
   return { nivel: "ok" as const, texto: "✅ Em dia" };
+}
+
+/**
+ * Meta do mês: quanto falta de lucro e quanto ainda precisa FATURAR para chegar lá.
+ * O faturamento necessário usa a margem real do mês (lucro ÷ faturamento); sem dados, usa a regra do verde.
+ */
+export function metaMensal(c: Config, mes: { lucro: number; bruto: number; diasTrabalhados: number }) {
+  const falta = Math.max(0, c.meta - mes.lucro);
+  const ck = custoKm(c).total;
+  const margemVerde = c.verde > 0 ? Math.max(0.05, (c.verde - ck) / c.verde) : 0.5;
+  const margem = mes.bruto > 0 && mes.lucro > 0 ? mes.lucro / mes.bruto : margemVerde;
+  const faturarFalta = falta / margem;
+  const diasRestantes = Math.max(1, c.diasTrabalho - mes.diasTrabalhados);
+  return {
+    falta,
+    pct: c.meta > 0 ? Math.min(100, (Math.max(0, mes.lucro) / c.meta) * 100) : 0,
+    faturarFalta,
+    diasRestantes,
+    lucroPorDia: falta / diasRestantes,
+    faturarPorDia: faturarFalta / diasRestantes,
+  };
 }
 
 // ---------- datas ----------

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Play, Share2, Square, Trophy } from "lucide-react";
 import {
-  brl, brl0, DIAS, diasAte, FAIXAS, fmtKm, fmtNum, hojeIso, lembrete, lucroCorrida, metaDia, resumir, semanaAtual,
+  brl, brl0, DIAS, metaMensal, diasAte, FAIXAS, fmtKm, fmtNum, hojeIso, lembrete, lucroCorrida, metaDia, resumir, semanaAtual,
 } from "../lib/calc";
 import { CHECKLIST, minutosTurnoNoDia, useStore } from "../lib/store";
 import { IconeApp } from "../components/marca";
 import { GraficoSemana } from "../components/GraficoSemana";
+import { ResumoJornada } from "../components/ResumoJornada";
 import { Botao, BotaoWhatsApp, Card, Chips, copiar, corNivel, cx, linkWhatsApp, Secao, Stat, toast } from "../components/ui";
 
 type Periodo = "hoje" | "semana" | "mes";
@@ -31,22 +32,35 @@ const cronometro = (ms: number) => {
 };
 
 export function Inicio({ irPara }: { irPara: (aba: string) => void }) {
-  const { config, custo, corridas, turnos, turnoAtivo, alternarTurno, checklistHoje, marcarChecklist, carregarExemplo } = useStore();
+  const { config, custo, corridas, despesas, turnos, turnoAtivo, alternarTurno, checklistHoje, marcarChecklist, carregarExemplo } = useStore();
   const [periodo, setPeriodo] = useState<Periodo>("hoje");
+  const [resumoTurno, setResumoTurno] = useState<{ inicio: number; fim: number } | null>(null);
   const agora = useAgora(!!turnoAtivo);
   const hoje = hojeIso();
   const meta = metaDia(config);
   const semana = semanaAtual();
   const mesAtual = hoje.slice(0, 7);
 
+  const gastos = (datas: (d: string) => boolean) => despesas.filter((d) => datas(d.data)).reduce((s, d) => s + d.valor, 0);
   const minTurnoHoje = minutosTurnoNoDia(turnos, hoje, agora);
   const doDia = corridas.filter((c) => c.data === hoje);
-  const rHoje = resumir(doDia, config, minTurnoHoje);
+  const rHoje = resumir(doDia, config, minTurnoHoje, gastos((d) => d === hoje));
+  const jornadasHoje = turnos.filter((t) => minutosTurnoNoDia([t], hoje, agora) > 0).length;
+
+  const doMes = corridas.filter((c) => c.data.startsWith(mesAtual));
+  const rMes = resumir(doMes, config, 0, gastos((d) => d.startsWith(mesAtual)));
+  const mm = metaMensal(config, { lucro: rMes.lucro, bruto: rMes.bruto, diasTrabalhados: new Set(doMes.map((c) => c.data)).size });
+
+  const turno = () => {
+    if (turnoAtivo) setResumoTurno({ inicio: turnoAtivo.inicio, fim: Date.now() });
+    alternarTurno();
+  };
 
   const filtradas = periodo === "hoje" ? doDia : periodo === "semana" ? corridas.filter((c) => semana.includes(c.data)) : corridas.filter((c) => c.data.startsWith(mesAtual));
   const minTurnoPeriodo =
     periodo === "hoje" ? minTurnoHoje : (periodo === "semana" ? semana : Array.from(new Set(filtradas.map((c) => c.data)))).reduce((s, d) => s + minutosTurnoNoDia(turnos, d, agora), 0);
-  const rPeriodo = resumir(filtradas, config, minTurnoPeriodo);
+  const dentroPeriodo = (d: string) => (periodo === "hoje" ? d === hoje : periodo === "semana" ? semana.includes(d) : d.startsWith(mesAtual));
+  const rPeriodo = resumir(filtradas, config, minTurnoPeriodo, gastos(dentroPeriodo));
 
   const pct = meta > 0 ? Math.min(100, (rHoje.lucro / meta) * 100) : 0;
   const falta = Math.max(0, meta - rHoje.lucro);
@@ -54,7 +68,7 @@ export function Inicio({ irPara }: { irPara: (aba: string) => void }) {
 
   const diasSemana = semana.map((data) => {
     const cs = corridas.filter((c) => c.data === data);
-    return { data, qtd: cs.length, lucro: cs.reduce((s, c) => s + lucroCorrida(c, custo.total), 0) };
+    return { data, qtd: cs.length, lucro: cs.reduce((s, c) => s + lucroCorrida(c, custo.total), 0) - gastos((d) => d === data) };
   });
 
   const ranking = useMemo(() => {
@@ -83,20 +97,25 @@ export function Inicio({ irPara }: { irPara: (aba: string) => void }) {
 
   const texto = (() => {
     const dataBR = new Date().toLocaleDateString("pt-BR");
-    const sem = resumir(corridas.filter((c) => semana.includes(c.data)), config);
+    const sem = resumir(corridas.filter((c) => semana.includes(c.data)), config, 0, gastos((d) => semana.includes(d)));
     return [
       `🟢 *Rode no Verde* — ${dataBR}`,
       `🚗 ${config.carroCurto} · ${config.nome}`,
       ``,
       `*HOJE*`,
-      `💰 Lucro: ${brl(rHoje.lucro)} (bruto ${brl(rHoje.bruto)})`,
+      `💵 Faturamento: ${brl(rHoje.bruto)}`,
+      `🧾 Despesas: ${brl(rHoje.custoRodagem + rHoje.despesas)} (rodagem ${brl(rHoje.custoRodagem)} + gastos ${brl(rHoje.despesas)})`,
+      `💰 Lucro líquido: ${brl(rHoje.lucro)}`,
       `🎯 Meta: ${brl0(meta)} — ${Math.round(pct)}%${bateu ? " ✅ BATIDA" : ` (faltam ${brl(falta)})`}`,
       `🛣️ Km: ${fmtKm(rHoje.km)} · morto ${fmtKm(rHoje.kmMorto)} (${Math.round(rHoje.pctMorto)}%)`,
       `⏱️ R$/hora: ${brl(rHoje.rHora)} · R$/km: ${brl(rHoje.rKm)}`,
       `📊 Score: ${rHoje.score}/100 · ${rHoje.qtd} corridas`,
       ``,
       `*SEMANA*`,
-      `💰 Lucro: ${brl(sem.lucro)} · ${sem.qtd} corridas · ${fmtKm(sem.km)}`,
+      `💰 Lucro líquido: ${brl(sem.lucro)} · ${sem.qtd} corridas · ${fmtKm(sem.km)}`,
+      ``,
+      `*MÊS*`,
+      `🎯 Meta ${brl0(config.meta)} · ${Math.round(mm.pct)}% · falta faturar ~${brl0(mm.faturarFalta)}`,
       ``,
       `Custo real: ${brl(custo.total)}/km (comb. ${brl(custo.combustivel)} + fixo ${brl(custo.fixo)} + manut. ${brl(custo.manutencao)})`,
     ].join("\n");
@@ -141,12 +160,20 @@ export function Inicio({ irPara }: { irPara: (aba: string) => void }) {
       <Card className="mt-3 relative overflow-hidden !p-5">
         <div className="absolute -right-16 -top-16 w-48 h-48 rounded-full bg-verde/15 blur-2xl" />
         <div className="relative">
-          <div className="text-[13px] text-muted font-medium">Lucro de hoje</div>
+          <div className="flex items-center justify-between">
+            <div className="text-[13px] text-muted font-medium">Lucro líquido de hoje</div>
+            {jornadasHoje > 0 && <span className="text-[11px] font-semibold text-verde bg-verde/10 border border-verde/30 rounded-full px-2 py-0.5">{jornadasHoje} jornada{jornadasHoje > 1 ? "s" : ""}</span>}
+          </div>
           <div className={cx("text-[52px] font-black tracking-tighter leading-none mt-1 tabular-nums", rHoje.lucro < 0 ? "text-vermelho" : "text-verde")}>
             {brl(rHoje.lucro)}
           </div>
           <div className="text-[13px] text-muted mt-2">
-            Bruto {brl(rHoje.bruto)} · {rHoje.qtd} corrida{rHoje.qtd === 1 ? "" : "s"} · {fmtKm(rHoje.km)}
+            {rHoje.qtd} corrida{rHoje.qtd === 1 ? "" : "s"} · {fmtKm(rHoje.km)}
+          </div>
+          <div className="grid grid-cols-3 gap-2 mt-4">
+            <Pilula k="Faturamento" v={brl(rHoje.bruto)} />
+            <Pilula k="Despesas" v={brl(rHoje.custoRodagem + rHoje.despesas)} cor="text-vermelho" onClick={() => irPara("lancar")} />
+            <Pilula k="Lucro líquido" v={brl(rHoje.lucro)} cor={rHoje.lucro < 0 ? "text-vermelho" : "text-verde"} />
           </div>
           <div className="mt-4">
             <div className="flex justify-between text-[12px] mb-1.5">
@@ -166,7 +193,7 @@ export function Inicio({ irPara }: { irPara: (aba: string) => void }) {
 
       {/* Turno */}
       <div className="mt-3">
-        <Botao variante={turnoAtivo ? "vermelho" : "verde"} onClick={alternarTurno} className="!h-16">
+        <Botao variante={turnoAtivo ? "vermelho" : "verde"} onClick={turno} className="!h-16">
           {turnoAtivo ? <Square size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
           <span>{turnoAtivo ? "ENCERRAR TURNO" : "COMEÇAR TURNO"}</span>
           {turnoAtivo && <span className="font-mono tabular-nums ml-1">{cronometro(agora - turnoAtivo.inicio)}</span>}
@@ -188,17 +215,43 @@ export function Inicio({ irPara }: { irPara: (aba: string) => void }) {
         <Stat label="Custo/km" valor={brl(custo.total)} sub="custo real" />
       </div>
 
+      {/* Meta do mês */}
+      <Secao>Meta do mês</Secao>
+      <Card>
+        <div className="flex items-baseline justify-between">
+          <div>
+            <div className="text-[11px] text-muted">Lucro no mês</div>
+            <div className="text-[22px] font-extrabold tabular-nums">{brl0(rMes.lucro)} <span className="text-[13px] text-muted font-semibold">de {brl0(config.meta)}</span></div>
+          </div>
+          <div className="text-[22px] font-extrabold text-verde tabular-nums">{Math.round(mm.pct)}%</div>
+        </div>
+        <div className="h-2.5 rounded-full bg-black/40 overflow-hidden mt-2">
+          <div className="h-full rounded-full bg-verde transition-all duration-700" style={{ width: `${mm.pct}%` }} />
+        </div>
+        {mm.falta > 0 ? (
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3 mt-4">
+            <Mini k="Falta de lucro" v={brl0(mm.falta)} />
+            <Mini k="Precisa faturar ainda" v={`~${brl0(mm.faturarFalta)}`} cor="text-amarelo" />
+            <Mini k={`Por dia (${mm.diasRestantes} dias)`} v={`~${brl0(mm.faturarPorDia)}`} />
+            <Mini k="Lucro por dia" v={brl0(mm.lucroPorDia)} />
+          </div>
+        ) : (
+          <div className="mt-3 font-bold text-verde">✅ Meta do mês batida! Tudo daqui pra frente é extra.</div>
+        )}
+      </Card>
+
       {/* Resumo por período */}
       <Secao>Resumo</Secao>
       <Card>
         <Chips cols={3} valor={periodo} onChange={setPeriodo} opcoes={[{ v: "hoje", label: "Hoje" }, { v: "semana", label: "Semana" }, { v: "mes", label: "Mês" }]} />
         <div className="grid grid-cols-2 gap-x-4 gap-y-3 mt-4">
-          <Mini k="Lucro total" v={brl(rPeriodo.lucro)} cor={rPeriodo.lucro < 0 ? "text-vermelho" : "text-verde"} />
+          <Mini k="Lucro líquido" v={brl(rPeriodo.lucro)} cor={rPeriodo.lucro < 0 ? "text-vermelho" : "text-verde"} />
           <Mini k="Faturamento" v={brl(rPeriodo.bruto)} />
           <Mini k="Km total" v={fmtKm(rPeriodo.km)} />
           <Mini k="Km morto (buscar)" v={`${fmtKm(rPeriodo.kmMorto)} · ${Math.round(rPeriodo.pctMorto)}%`} cor={rPeriodo.pctMorto >= 30 ? "text-amarelo" : ""} />
           <Mini k="R$/hora" v={brl(rPeriodo.rHora)} />
           <Mini k="R$/km" v={brl(rPeriodo.rKm)} cor={rPeriodo.qtd === 0 ? "" : rPeriodo.rKm >= config.verde ? "text-verde" : rPeriodo.rKm >= config.amarelo ? "text-amarelo" : "text-vermelho"} />
+          <Mini k="Despesas (rodagem + gastos)" v={brl(rPeriodo.custoRodagem + rPeriodo.despesas)} />
           <Mini k="Corridas" v={String(rPeriodo.qtd)} />
           <Mini k="Score" v={`${rPeriodo.score}/100`} />
         </div>
@@ -248,12 +301,23 @@ export function Inicio({ irPara }: { irPara: (aba: string) => void }) {
         })}
       </Card>
 
+      {resumoTurno && <ResumoJornada {...resumoTurno} fechar={() => setResumoTurno(null)} />}
+
       <div className="mt-5">
         <BotaoWhatsApp variante="fantasma" texto={texto} onClick={exportar}>
           <Share2 size={18} className="text-verde" /> Exportar relatório pro WhatsApp
         </BotaoWhatsApp>
       </div>
     </div>
+  );
+}
+
+function Pilula({ k, v, cor, onClick }: { k: string; v: string; cor?: string; onClick?: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="rounded-2xl bg-black/30 border border-line px-2 py-2 text-left">
+      <div className="text-[10px] text-muted">{k}</div>
+      <div className={cx("text-[14px] font-extrabold tabular-nums leading-tight mt-0.5", cor)}>{v}</div>
+    </button>
   );
 }
 

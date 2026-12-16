@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import {
-  APPS, brl, DIAS_CURTOS, faixaDaHora, FAIXAS, fmtKm, fmtNum, kmTotalCorrida, lucroCorrida, num,
-  type App, type Corrida, type Faixa,
+  APPS, brl, CATEGORIAS_DESPESA, DIAS_CURTOS, hojeIso, faixaDaHora, FAIXAS, fmtKm, fmtNum, kmTotalCorrida, lucroCorrida, num,
+  type App, type CategoriaDespesa, type Corrida, type Faixa,
 } from "../lib/calc";
 import { useStore } from "../lib/store";
 import { Botao, Campo, Card, Chips, cx, Secao, Titulo, toast } from "../components/ui";
@@ -11,6 +11,66 @@ const VAZIO = { valor: "", kmBusca: "", kmCorrida: "", tempo: "" };
 const COR_APP: Record<App, string> = { Uber: "bg-white text-black", "99": "bg-amarelo text-black", inDrive: "bg-[#C1F11D] text-black", Particular: "bg-verde text-black" };
 
 export function Lancar() {
+  const [modo, setModo] = useState<"corrida" | "despesa">("corrida");
+  return (
+    <div className="animate-fadein">
+      <Titulo sub="Registre corridas e gastos para o app calcular seu lucro líquido">Lançar</Titulo>
+      <Chips cols={2} valor={modo} onChange={setModo} opcoes={[{ v: "corrida", label: "🚗 Corrida" }, { v: "despesa", label: "🧾 Despesa" }]} />
+      <div className="mt-3">{modo === "corrida" ? <LancarCorrida /> : <LancarDespesa />}</div>
+    </div>
+  );
+}
+
+function LancarDespesa() {
+  const { despesas, addDespesa, delDespesa } = useStore();
+  const [cat, setCat] = useState<CategoriaDespesa>("Alimentação");
+  const [valor, setValor] = useState("");
+  const hoje = hojeIso();
+  const doDia = despesas.filter((d) => d.data === hoje);
+  const total = doDia.reduce((s, d) => s + d.valor, 0);
+  const salvar = () => {
+    addDespesa({ categoria: cat, valor: num(valor) });
+    setValor("");
+    toast("Despesa lançada ✅");
+  };
+  return (
+    <>
+      <Card className="space-y-4">
+        <div>
+          <div className="text-[12px] text-muted mb-1">Categoria</div>
+          <Chips cols={3} opcoes={CATEGORIAS_DESPESA.map((c) => ({ v: c, label: c }))} valor={cat} onChange={setCat} />
+        </div>
+        <Campo label="Valor" prefixo="R$" valor={valor} onChange={setValor} placeholder="0,00" />
+        <p className="text-[12px] text-muted">Combustível, parcela, seguro e manutenção já entram no custo por km. Aqui vão os gastos avulsos do dia.</p>
+        <Botao onClick={salvar} disabled={num(valor) <= 0}>
+          <Plus size={20} strokeWidth={3} /> Lançar despesa
+        </Botao>
+      </Card>
+
+      <Secao acao={<span className="text-[13px] font-bold text-vermelho tabular-nums">{brl(total)}</span>}>Despesas de hoje</Secao>
+      {doDia.length === 0 ? (
+        <Card className="text-center text-muted text-sm">Nenhuma despesa hoje.</Card>
+      ) : (
+        <div className="space-y-2">
+          {doDia.map((d) => (
+            <Card key={d.id} className="!p-3 flex items-center gap-3">
+              <div className="flex-1">
+                <div className="font-bold text-[15px]">{d.categoria}</div>
+                <div className="text-[12px] text-muted">{new Date(d.criadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</div>
+              </div>
+              <div className="font-bold text-vermelho tabular-nums">{brl(d.valor)}</div>
+              <button aria-label="Excluir despesa" onClick={() => delDespesa(d.id)} className="p-2 text-muted active:text-vermelho">
+                <Trash2 size={16} />
+              </button>
+            </Card>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function LancarCorrida() {
   const { config, custo, corridas, addCorrida } = useStore();
   const agora = new Date();
   const [app, setApp] = useState<App>("Uber");
@@ -29,9 +89,7 @@ export function Lancar() {
   };
 
   return (
-    <div className="animate-fadein">
-      <Titulo sub="Registre cada corrida para o app calcular seu lucro real">Lançar corrida</Titulo>
-
+    <>
       <Card className="space-y-4">
         <div>
           <div className="text-[12px] text-muted mb-1">App</div>
@@ -83,7 +141,7 @@ export function Lancar() {
           {corridas.length > 100 && <p className="text-center text-[12px] text-muted">Mostrando as 100 mais recentes.</p>}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
