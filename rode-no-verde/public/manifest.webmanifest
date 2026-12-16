@@ -1,0 +1,13 @@
+{
+  "name": "Rode no Verde",
+  "short_name": "Rode no Verde",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#060A08",
+  "theme_color": "#060A08",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

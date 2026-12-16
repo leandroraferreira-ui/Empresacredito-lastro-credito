@@ -1,0 +1,21 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root { height: 100%; }
+html { background: #060A08; color-scheme: dark; }
+body {
+  margin: 0;
+  background: #060A08;
+  color: #fff;
+  font-family: "Inter Variable", Inter, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  overscroll-behavior: none;
+}
+input { -webkit-user-select: text; user-select: text; }
+main::-webkit-scrollbar { display: none; }
+main { scrollbar-width: none; }
+button { cursor: pointer; }
